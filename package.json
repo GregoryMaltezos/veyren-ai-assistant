@@ -1,0 +1,5 @@
+{
+  "name":"veyren-ai-assistant-showcase", "version":"1.0.0", "private":true, "type":"module",
+  "engines":{"node":">=24.0.0"},
+  "scripts":{"demo":"node demo/cli.mjs", "test":"node --test tests/*.test.mjs", "check":"node scripts/check.mjs"}
+}

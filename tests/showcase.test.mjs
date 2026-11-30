@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openDemo} from '../demo/store.mjs';
+import {runButlerTurn,validateButlerFinalResponse} from '../lib/butler-runtime.mjs';
+import {executeButlerTool,validateButlerToolCall} from '../lib/butler-tools.mjs';
+import {readButlerConversation} from '../lib/butler-conversation.mjs';
+import {memoryProvenance,MEMORY_PROVENANCE} from '../lib/memory-provenance.mjs';
+test('real collection tool filters profile data',async()=>{const{db,sqlite}=openDemo();try{assert.equal((await executeButlerTool(db,'profile-demo',{name:'get_collection',arguments:{}})).count,2);assert.equal((await executeButlerTool(db,'another-profile',{name:'get_collection',arguments:{}})).count,0)}finally{sqlite.close()}});
+test('unsupported and oversized tool requests fail validation',()=>{assert.throws(()=>validateButlerToolCall({name:'run_sql',arguments:{}}));assert.throws(()=>validateButlerToolCall({name:'get_collection',arguments:{limit:1001}}))});
+test('summaries cannot be quoted as direct user wording',()=>{assert.equal(memoryProvenance(MEMORY_PROVENANCE.HISTORICAL_PROFILE_SUMMARY).canQuote,false)});
+test('unverified fragrance cards fail grounding',()=>{assert.equal(validateButlerFinalResponse({prose:'Example',blocks:[{type:'recommendation',fragranceId:'invented'}],focus_updates:{},cited_tool_receipts:[]},[]).valid,false)});
+test('tool loop persists receipts and retry replays without another inference',async()=>{const{db,sqlite}=openDemo();try{let calls=0;const model=async()=>++calls===1?{message:{tool_calls:[{function:{name:'get_collection',arguments:{}}}]}}:{message:{content:JSON.stringify({prose:'Two synthetic collection entries.',blocks:[],focus_updates:{}})}};const one=await runButlerTurn({db,profileId:'profile-demo',input:{message:'Collection?',turnId:'stable-turn'},modelClient:model});assert.equal(one.runtimeState,'AVAILABLE');const saved=await readButlerConversation(db,'profile-demo',one.threadId);assert.equal(saved.turns.length,2);assert.equal(saved.toolReceipts[0].status,'OK');const two=await runButlerTurn({db,profileId:'profile-demo',input:{message:'Collection?',turnId:'stable-turn',threadId:one.threadId},modelClient:model});assert.equal(two.replayed,true);assert.equal(calls,2)}finally{sqlite.close()}});
+test('model failure is explicit and persisted',async()=>{const{db,sqlite}=openDemo();try{const result=await runButlerTurn({db,profileId:'profile-demo',input:{message:'Hello'},modelClient:async()=>{throw Error('offline')}});assert.equal(result.runtimeState,'MODEL_UNAVAILABLE')}finally{sqlite.close()}});
